@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Bearer — Roulette</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#fff;overscroll-behavior:none}
+  #stage{position:fixed;left:50%;top:50%;width:calc(min(100vw,100vh) * 1.18);aspect-ratio:1;
+         transform:translate(-50%,-50%);touch-action:none;user-select:none;-webkit-user-select:none}
+  #stage img{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;will-change:transform}
+</style>
+</head>
+<body>
+<div id="stage">
+  <img id="background" src="{{background}}" alt="배경: 동물이 놓인 12개의 벽감">
+  <img id="people" src="{{people}}" alt="사람: 12명의 운반자">
+  <img id="text" src="{{text}}" alt="설명: 12개의 작품 정보">
+</div>
+<script>
+const STEP = 30;           // 한 칸(도)
+const SIZE = 2000;         // 원본 캔버스 크기
+const R_TEXT = 233;        // 설명 룰렛 반지름
+const R_RING = 445;        // 사람 룰렛의 색 띠 바깥 반지름
+const R_OUTER = 806;       // 배경 반지름
+
+// 손맛 조절
+const POWER    = 0.9;      // 스크롤 → 속도
+const MAX_V    = 1800;     // 최고 속도(도/초)
+const FRICTION = 2.1;      // 클수록 빨리 멈춤
+const RIPPLE   = 210;      // 돌아가는 중 칸 걸리는 느낌
+const SPRING   = 420;      // 칸에 빨려드는 힘
+const DAMP     = 22;       // 작을수록 더 덜컹거림
+
+const stage = document.getElementById('stage');
+const wheels = ['background','people','text'].map(id => ({
+  el: document.getElementById(id), a: 0, v: 0, target: null, lastInput: -1e9, held: false, origin: 0, push: 0, off: 0
+}));
+const [bg, people, text] = wheels;
+text.off = text.a = text.origin = 15;   // 설명 칸을 인물·벽감 정면에 맞춤
+const snap = (w, a) => Math.round((a - w.off) / STEP) * STEP + w.off;
+
+// 색 띠 밖으로 튀어나온 인물도 잡히도록 사람 레이어의 알파를 읽어둔다
+let alpha = null;
+const AS = 500;
+people.el.decode().then(() => {
+  const c = document.createElement('canvas'); c.width = c.height = AS;
+  const x = c.getContext('2d', {willReadFrequently: true});
+  x.drawImage(people.el, 0, 0, AS, AS);
+  alpha = x.getImageData(0, 0, AS, AS).data;
+});
+
+function polar(e){
+  const b = stage.getBoundingClientRect();
+  const x = (e.clientX - b.left) / b.width * SIZE - SIZE/2;
+  const y = (e.clientY - b.top) / b.height * SIZE - SIZE/2;
+  return {x, y, r: Math.hypot(x, y), deg: Math.atan2(y, x) * 180 / Math.PI};
+}
+
+function pick(e){
+  const p = polar(e);
+  if (p.r <= R_TEXT) return text;
+  if (p.r <= R_RING) return people;
+  if (alpha){
+    const t = -people.a * Math.PI / 180;
+    const ix = Math.round((p.x*Math.cos(t) - p.y*Math.sin(t) + SIZE/2) * AS / SIZE);
+    const iy = Math.round((p.x*Math.sin(t) + p.y*Math.cos(t) + SIZE/2) * AS / SIZE);
+    if (ix >= 0 && iy >= 0 && ix < AS && iy < AS && alpha[(iy*AS + ix)*4 + 3] > 40) return people;
+  }
+  return p.r <= R_OUTER ? bg : null;
+}
+
+// 휠 / 트랙패드: 한 번의 제스처 동안은 처음 잡은 룰렛을 유지
+let lock = null, lockT = 0, lockX = 0, lockY = 0;
+addEventListener('wheel', e => {
+  e.preventDefault();
+  const now = performance.now();
+  const moved = Math.hypot(e.clientX - lockX, e.clientY - lockY) > 12;
+  if (!lock || now - lockT > 180 || moved){ lock = pick(e); lockX = e.clientX; lockY = e.clientY; }
+  lockT = now;
+  if (!lock) return;
+  const unit = e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? innerHeight : 1;
+  const d = (Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX) * unit;
+  if (now - lock.lastInput > 180){ lock.origin = snap(lock, lock.a); lock.push = 0; }
+  lock.push += d;
+  lock.v = Math.max(-MAX_V, Math.min(MAX_V, lock.v + d * POWER));
+  lock.target = null;
+  lock.lastInput = now;
+}, {passive: false});
+
+// 드래그 / 터치
+let drag = null;
+stage.addEventListener('pointerdown', e => {
+  const w = pick(e);
+  if (!w || drag) return;
+  stage.setPointerCapture(e.pointerId);
+  w.held = true; w.v = 0; w.target = null; w.push = 0;
+  drag = {w, id: e.pointerId, deg: polar(e).deg, t: performance.now()};
+  stage.style.cursor = 'grabbing';
+});
+stage.addEventListener('pointermove', e => {
+  if (!drag){ stage.style.cursor = pick(e) ? 'grab' : 'default'; return; }
+  if (e.pointerId !== drag.id) return;
+  const deg = polar(e).deg, now = performance.now();
+  const d = ((deg - drag.deg + 540) % 360) - 180;
+  drag.w.a += d;
+  drag.w.v = Math.max(-MAX_V, Math.min(MAX_V, d / Math.max(8, now - drag.t) * 1000));
+  drag.deg = deg; drag.t = now;
+});
+function release(e){
+  if (!drag || e.pointerId !== drag.id) return;
+  if (performance.now() - drag.t > 80) drag.w.v = 0;
+  drag.w.held = false; drag = null;
+  stage.style.cursor = 'grab';
+}
+stage.addEventListener('pointerup', release);
+stage.addEventListener('pointercancel', release);
+
+function step(w, dt, now){
+  if (w.held) return;
+  const idle = now - w.lastInput > 90;
+  if (w.target === null && idle && Math.abs(w.v) < 130){
+    w.target = snap(w, w.a + w.v * 0.1);
+    // 휠 한 칸만 살짝 굴려도 최소 한 칸은 넘어간다
+    if (Math.abs(w.push) >= 40 && w.target === w.origin) w.target += Math.sign(w.push) * STEP;
+    w.push = 0;
+  }
+
+  if (w.target !== null){                       // 덜컥: 살짝 지나쳤다가 맞물림
+    w.v += (SPRING * (w.target - w.a) - DAMP * w.v) * dt;
+    w.a += w.v * dt;
+    if (Math.abs(w.target - w.a) < 0.02 && Math.abs(w.v) < 0.5){ w.a = w.target; w.v = 0; }
+  } else {                                      // 관성 회전 + 칸마다 걸림
+    w.v -= w.v * FRICTION * dt;
+    if (idle) w.v -= RIPPLE * Math.sin((w.a - w.off) / STEP * 2 * Math.PI) * dt;
+    w.a += w.v * dt;
+  }
+}
+
+let last = performance.now();
+function frame(now){
+  let left = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  while (left > 0){
+    const dt = Math.min(left, 1/240);
+    wheels.forEach(w => step(w, dt, now));
+    left -= dt;
+  }
+  wheels.forEach(w => w.el.style.transform = `rotate(${w.a}deg)`);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
