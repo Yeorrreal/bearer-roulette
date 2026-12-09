@@ -7,7 +7,7 @@
 <style>
   html,body{margin:0;height:100%;overflow:hidden;background:#fff;overscroll-behavior:none}
   #stage{position:fixed;left:50%;top:50%;width:calc(min(100vw,100vh) * 1.18);aspect-ratio:1;
-         transform:translate(-50%,-50%);touch-action:none;user-select:none;-webkit-user-select:none}
+         transform:translate(-50%,-50%) scale(var(--z,1));touch-action:none;user-select:none;-webkit-user-select:none}
   #stage img{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;will-change:transform}
 </style>
 </head>
@@ -37,6 +37,8 @@ const wheels = ['background','people','text'].map(id => ({
   el: document.getElementById(id), a: 0, v: 0, target: null, lastInput: -1e9, held: false, origin: 0, push: 0, off: 0
 }));
 const [bg, people, text] = wheels;
+let zoom = 1, zoomTarget = 1;
+const ZMIN = 0.5, ZMAX = 4;
 text.off = text.a = text.origin = 15;   // 설명 칸을 인물·벽감 정면에 맞춤
 const snap = (w, a) => Math.round((a - w.off) / STEP) * STEP + w.off;
 
@@ -78,7 +80,12 @@ addEventListener('wheel', e => {
   const moved = Math.hypot(e.clientX - lockX, e.clientY - lockY) > 12;
   if (!lock || now - lockT > 180 || moved){ lock = pick(e); lockX = e.clientX; lockY = e.clientY; }
   lockT = now;
-  if (!lock) return;
+  if (!lock || e.ctrlKey){                     // 허공(또는 핀치) → 줌
+    lock = null;
+    const k = e.ctrlKey ? 0.01 : 0.0015;
+    zoomTarget = Math.max(ZMIN, Math.min(ZMAX, zoomTarget * Math.exp(-e.deltaY * k)));
+    return;
+  }
   const unit = e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? innerHeight : 1;
   const d = (Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX) * unit;
   if (now - lock.lastInput > 180){ lock.origin = snap(lock, lock.a); lock.push = 0; }
@@ -146,6 +153,9 @@ function frame(now){
     wheels.forEach(w => step(w, dt, now));
     left -= dt;
   }
+  zoom += (zoomTarget - zoom) * Math.min(1, 0.016 * 10);
+  if (Math.abs(zoomTarget - zoom) < 0.0005) zoom = zoomTarget;
+  stage.style.setProperty('--z', zoom);
   wheels.forEach(w => w.el.style.transform = `rotate(${w.a}deg)`);
   requestAnimationFrame(frame);
 }
