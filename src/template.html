@@ -129,7 +129,7 @@ function linkAt(e){
   if (!ids || p.r <= R_TEXT) return null;
   let h = idAt(p, people, 0);
   if (!h && p.r > R_RING) h = idAt(p, bg, 1);   // 띠 안쪽의 사물은 띠에 가려 안 보인다
-  return ITEMS[h] ? h : null;
+  return ITEMS[h] ? h : staffAt(p);
 }
 const hover = e => linkAt(e) ? 'pointer' : pick(e) ? 'grab' : 'default';
 
@@ -175,6 +175,21 @@ addEventListener('wheel', e => {
 
 // 드래그 / 터치
 let drag = null;
+// 발치 띠의 뱀 지팡이 칸 (사람 바퀴의 일부). 키 = 12시부터 시계 방향으로 센 30° 칸 번호
+Object.assign(ITEMS, {
+  nehushtan: {title: '느후스단 (Nehushtan)', date: '민수기 21:4–9', holder: '위키백과', shot: 'nehushtan',
+      url: 'https://ko.wikipedia.org/wiki/%EB%8A%90%ED%9B%84%EC%8A%A4%EB%8B%A8'},
+  caduceus: {title: '케뤼케이온 (Caduceus)', date: '헤르메스의 지팡이', holder: '위키백과', shot: 'caduceus',
+      url: 'https://ko.wikipedia.org/wiki/%EC%BC%80%EB%A4%BC%EC%BC%80%EC%9D%B4%EC%98%A8#%EA%B0%99%EC%9D%B4_%EB%B3%B4%EA%B8%B0'},
+});
+const STAVES = {11: 'nehushtan', 3: 'nehushtan', 7: 'nehushtan', 1: 'caduceus', 5: 'caduceus', 9: 'caduceus'};
+const R_CELL = [262, 368];
+function staffAt(p){
+  if (p.r < R_CELL[0] || p.r > R_CELL[1]) return null;
+  const deg = ((Math.atan2(p.x, -p.y) * 180 / Math.PI - people.a) % 360 + 360) % 360;
+  return STAVES[Math.floor(deg / 30)] || null;
+}
+
 const viewer = document.getElementById('viewer');
 const $ = id => document.getElementById(id);
 function openViewer(h){
@@ -182,7 +197,7 @@ function openViewer(h){
   $('v-title').textContent = it.title;
   $('v-sub').textContent = `${it.date} — ${it.holder}`;
   $('v-link').href = it.url;
-  $('v-shot').src = `captures/h${String(h).padStart(2, '0')}.webp`;
+  $('v-shot').src = `captures/${it.shot || 'h' + String(h).padStart(2, '0')}.webp`;
   $('v-shot').alt = it.holder + ' 페이지 화면';
   viewer.hidden = false;
   $('v-body').scrollTop = 0;
@@ -191,6 +206,16 @@ const closeViewer = () => { viewer.hidden = true; };
 $('v-close').addEventListener('click', closeViewer);
 viewer.addEventListener('click', e => { if (e.target === viewer) closeViewer(); });
 addEventListener('keydown', e => { if (e.key === 'Escape') closeViewer(); });
+// 전시용: 한동안 조작이 없으면 창을 닫고 확대를 원래대로
+const IDLE = 60000;
+let idleTimer = 0;
+function resetIdle(){
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => { closeViewer(); zoomTarget = 1; }, IDLE);
+}
+for (const t of ['pointerdown','pointermove','wheel','keydown'])
+  addEventListener(t, resetIdle, {capture: true, passive: true});
+
 // 원본 사이트는 필요할 때만, 작은 별도 창으로
 $('v-link').addEventListener('click', e => {
   e.preventDefault();
