@@ -10,6 +10,16 @@
          transform:translate(-50%,-50%) scale(var(--z,1));touch-action:none;user-select:none;-webkit-user-select:none}
   #stage img{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;}
   #stage img#text{left:37.5%;top:37.5%;width:25%;height:25%}
+  #viewer{position:fixed;inset:0;z-index:10;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.35)}
+  #viewer[hidden]{display:none}
+  #v-win{display:flex;flex-direction:column;width:min(760px,88vw);height:min(86vh,900px);background:#fff;border:1px solid #000;color:#000;font:14px/1.4 -apple-system,sans-serif}
+  #v-head{display:flex;gap:12px;align-items:flex-start;padding:12px 14px;border-bottom:1px solid #000}
+  #v-head div{flex:1;min-width:0}
+  #v-title{font-weight:600}
+  #v-head a{color:#000;font-size:12px;white-space:nowrap}
+  #v-close{border:1px solid #000;background:#fff;width:28px;height:28px;cursor:pointer;font-size:14px;color:#000}
+  #v-body{flex:1;overflow:auto;overscroll-behavior:contain}
+  #v-body img{display:block;width:100%;height:auto}
 </style>
 </head>
 <body>
@@ -17,6 +27,16 @@
   <img id="background" src="{{background}}" alt="배경: 동물이 놓인 12개의 벽감">
   <img id="people" src="{{people}}" alt="사람: 12명의 운반자">
   <img id="text" src="{{text}}" alt="설명: 12개의 작품 정보">
+</div>
+<div id="viewer" hidden>
+  <div id="v-win" role="dialog" aria-modal="true" aria-labelledby="v-title">
+    <div id="v-head">
+      <div><div id="v-title"></div><div id="v-sub"></div></div>
+      <a id="v-link" href="#" target="_blank" rel="noopener">원본 사이트 ↗</a>
+      <button id="v-close" aria-label="닫기">✕</button>
+    </div>
+    <div id="v-body"><img id="v-shot" alt=""></div>
+  </div>
 </div>
 <script>
 const STEP = 30;           // 한 칸(도)
@@ -33,20 +53,32 @@ const RIPPLE   = 210;      // 돌아가는 중 칸 걸리는 느낌
 const SPRING   = 420;      // 칸에 빨려드는 힘
 const DAMP     = 22;       // 작을수록 더 덜컹거림
 
-// 이미지 클릭 → 소장처(없으면 권리자·출처) 페이지. 키 = 기본 상태의 시 방향
-const LINKS = {
-  1:  'https://www.rtl.hr/show/foto/ryan-reynolds-s-osmijehom-od-uha-do-uha-i-kcerkicom-inez-na-ramenima-3335953a-b9ed-11ec-911c-0242ac120014',
-  2:  'https://www.clevelandart.org/art/1998.172',
-  3:  'https://www.tcm.com/articles/92465/the-french-line',
-  4:  'https://www.basilicadiaquileia.it',
-  5:  'https://www.wwe.com/',
-  6:  'https://www.neocatechumenaleiter.org',
-  7:  'https://zuluf.com/products/zuluf-olive-wood-shepherd-carrying-lamb-statue-handmade-religious',
-  8:  'https://www.metmuseum.org/art/collection/search/242101',
-  9:  'https://www.warnerbros.com/movies/suicide-squad',
-  10: 'https://collections.louvre.fr/ark:/53355/cl010269569',
-  11: 'https://commons.wikimedia.org/wiki/File:Defense.gov_News_Photo_110112-M-6340O-110_-_U.S._Marine_Corps_Cpl._Jose_Aguilarmendez_a_machine_gun_team_leader_with_1st_Platoon_Kilo_Company_3rd_Battalion_5th_Marine_Regiment_Regimental.jpg',
-  12: 'https://commons.wikimedia.org/wiki/File:Shep02_bessarabia.jpg',
+// 이미지 클릭 → 페이지 안의 창에 소장처 화면(captures/)을 띄운다. 키 = 기본 상태의 시 방향
+const ITEMS = {
+  1: {title: "Shoulder ride, street photo", date: "2018, U.S.A.", holder: "RTL.hr 기사",
+      url: "https://www.rtl.hr/show/foto/ryan-reynolds-s-osmijehom-od-uha-do-uha-i-kcerkicom-inez-na-ramenima-3335953a-b9ed-11ec-911c-0242ac120014"},
+  2: {title: "Kriophoros (Ram-Bearer), Statuette", date: "650–600 BCE, Crete", holder: "Cleveland Museum of Art",
+      url: "https://www.clevelandart.org/art/1998.172"},
+  3: {title: "The French Line, publicity still", date: "1953, U.S.A. · dir. Lloyd Bacon", holder: "TCM 소개 글",
+      url: "https://www.tcm.com/articles/92465/the-french-line"},
+  4: {title: "Good Shepherd, floor mosaic", date: "1st half of 4th c. CE, Aquileia", holder: "Basilica di Aquileia",
+      url: "https://www.basilicadiaquileia.it"},
+  5: {title: "Airplane Spin", date: "2012", holder: "WWE",
+      url: "https://www.wwe.com/"},
+  6: {title: "The Good Shepherd · Kiko Argüello", date: "1979, Spain", holder: "Camino Neocatecumenal",
+      url: "https://www.neocatechumenaleiter.org"},
+  7: {title: "Olive Wood Shepherd Carrying Lamb Statue", date: "Handmade, 6.5 inch", holder: "Zuluf",
+      url: "https://zuluf.com/products/zuluf-olive-wood-shepherd-carrying-lamb-statue-handmade-religious"},
+  8: {title: "Limestone ram-bearer", date: "5th c. BCE, Cyprus", holder: "The Met (후보)",
+      url: "https://www.metmuseum.org/art/collection/search/242101"},
+  9: {title: "Suicide Squad · Harley Quinn", date: "2016, U.S.A. · dir. David Ayer", holder: "Warner Bros.",
+      url: "https://www.warnerbros.com/movies/suicide-squad"},
+  10: {title: "Hermes Kriophoros running, black-figure oinochoe", date: "c. 520–510 BCE, Attica", holder: "Musée du Louvre, F 159",
+      url: "https://collections.louvre.fr/ark:/53355/cl010269569"},
+  11: {title: "U.S. Marine carrying a wounded man", date: "2011, Afghanistan", holder: "U.S. Department of Defense · Wikimedia Commons",
+      url: "https://commons.wikimedia.org/wiki/File:Defense.gov_News_Photo_110112-M-6340O-110_-_U.S._Marine_Corps_Cpl._Jose_Aguilarmendez_a_machine_gun_team_leader_with_1st_Platoon_Kilo_Company_3rd_Battalion_5th_Marine_Regiment_Regimental.jpg"},
+  12: {title: "Good Shepherd, icon of Bessarabia", date: "18th c., Moldavia", holder: "소장처 미상 · Wikimedia Commons",
+      url: "https://commons.wikimedia.org/wiki/File:Shep02_bessarabia.jpg"},
 };
 
 const stage = document.getElementById('stage');
@@ -97,7 +129,7 @@ function linkAt(e){
   if (!ids || p.r <= R_TEXT) return null;
   let h = idAt(p, people, 0);
   if (!h && p.r > R_RING) h = idAt(p, bg, 1);   // 띠 안쪽의 사물은 띠에 가려 안 보인다
-  return LINKS[h] || null;
+  return ITEMS[h] ? h : null;
 }
 const hover = e => linkAt(e) ? 'pointer' : pick(e) ? 'grab' : 'default';
 
@@ -117,6 +149,10 @@ function pick(e){
 // 휠 / 트랙패드: 한 번의 제스처 동안은 처음 잡은 룰렛을 유지
 let lock = null, lockT = 0, lockX = 0, lockY = 0;
 addEventListener('wheel', e => {
+  if (!viewer.hidden){                         // 창이 떠 있으면 창 안만 스크롤
+    if (e.ctrlKey || !$('v-body').contains(e.target)) e.preventDefault();
+    return;
+  }
   e.preventDefault();
   const now = performance.now();
   const moved = Math.hypot(e.clientX - lockX, e.clientY - lockY) > 12;
@@ -139,25 +175,42 @@ addEventListener('wheel', e => {
 
 // 드래그 / 터치
 let drag = null;
-// 탭이 아니라 화면보다 작은 별도 창으로 (macOS 전체화면 중의 배치는 시스템 설정이 정한다)
-function openPopup(url){
-  const w = Math.round(screen.availWidth * 0.6), h = Math.round(screen.availHeight * 0.75);
-  const left = Math.round((screen.availWidth - w) / 2), top = Math.round((screen.availHeight - h) / 2);
-  window.open(url, '_blank', `popup,noopener,width=${w},height=${h},left=${left},top=${top}`);
+const viewer = document.getElementById('viewer');
+const $ = id => document.getElementById(id);
+function openViewer(h){
+  const it = ITEMS[h];
+  $('v-title').textContent = it.title;
+  $('v-sub').textContent = `${it.date} — ${it.holder}`;
+  $('v-link').href = it.url;
+  $('v-shot').src = `captures/h${String(h).padStart(2, '0')}.webp`;
+  $('v-shot').alt = it.holder + ' 페이지 화면';
+  viewer.hidden = false;
+  $('v-body').scrollTop = 0;
 }
+const closeViewer = () => { viewer.hidden = true; };
+$('v-close').addEventListener('click', closeViewer);
+viewer.addEventListener('click', e => { if (e.target === viewer) closeViewer(); });
+addEventListener('keydown', e => { if (e.key === 'Escape') closeViewer(); });
+// 원본 사이트는 필요할 때만, 작은 별도 창으로
+$('v-link').addEventListener('click', e => {
+  e.preventDefault();
+  const w = Math.round(screen.availWidth * 0.6), h = Math.round(screen.availHeight * 0.75);
+  window.open($('v-link').href, '_blank', `popup,noopener,width=${w},height=${h}`);
+});
+
 // 링크는 더블클릭이 아닌 게 확실해진 뒤에 연다
 let pending = 0;
 const DBL = 400;
 addEventListener('pointerdown', () => clearTimeout(pending), true);
-addEventListener('dblclick', () => { clearTimeout(pending); zoomTarget = 1; });   // 어디서든 원래 크기로
+addEventListener('dblclick', () => { clearTimeout(pending); if (viewer.hidden) zoomTarget = 1; });   // 어디서든 원래 크기로
 stage.addEventListener('pointerdown', e => {
   const w = pick(e);
   if (!w || drag) return;
   stage.setPointerCapture(e.pointerId);
   // 돌고 있는 바퀴를 눌러 세운 건 클릭으로 치지 않는다
-  const url = e.button === 0 && Math.abs(w.v) < 30 ? linkAt(e) : null;
+  const item = e.button === 0 && Math.abs(w.v) < 30 ? linkAt(e) : null;
   w.held = true; w.v = 0; w.target = null; w.push = 0;
-  drag = {w, id: e.pointerId, deg: polar(e).deg, t: performance.now(), url, x: e.clientX, y: e.clientY, moved: false};
+  drag = {w, id: e.pointerId, deg: polar(e).deg, t: performance.now(), item, x: e.clientX, y: e.clientY, moved: false};
 });
 stage.addEventListener('pointermove', e => {
   if (!drag){ stage.style.cursor = hover(e); return; }
@@ -177,10 +230,10 @@ stage.addEventListener('pointermove', e => {
 function release(e){
   if (!drag || e.pointerId !== drag.id) return;
   if (performance.now() - drag.t > 80) drag.w.v = 0;
-  const url = e.type === 'pointerup' && !drag.moved ? drag.url : null;
+  const item = e.type === 'pointerup' && !drag.moved ? drag.item : null;
   drag.w.held = false; drag = null;
   stage.style.cursor = 'grab';
-  if (url) pending = setTimeout(() => openPopup(url), DBL);
+  if (item) pending = setTimeout(() => openViewer(item), DBL);
 }
 stage.addEventListener('pointerup', release);
 stage.addEventListener('pointercancel', release);
