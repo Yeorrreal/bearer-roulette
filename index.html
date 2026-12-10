@@ -139,6 +139,12 @@ addEventListener('wheel', e => {
 
 // 드래그 / 터치
 let drag = null;
+// 탭이 아니라 화면보다 작은 별도 창으로 (macOS 전체화면 중의 배치는 시스템 설정이 정한다)
+function openPopup(url){
+  const w = Math.round(screen.availWidth * 0.6), h = Math.round(screen.availHeight * 0.75);
+  const left = Math.round((screen.availWidth - w) / 2), top = Math.round((screen.availHeight - h) / 2);
+  window.open(url, '_blank', `popup,noopener,width=${w},height=${h},left=${left},top=${top}`);
+}
 // 링크는 더블클릭이 아닌 게 확실해진 뒤에 연다
 let pending = 0;
 const DBL = 400;
@@ -174,7 +180,7 @@ function release(e){
   const url = e.type === 'pointerup' && !drag.moved ? drag.url : null;
   drag.w.held = false; drag = null;
   stage.style.cursor = 'grab';
-  if (url) pending = setTimeout(() => window.open(url, '_blank', 'noopener'), DBL);
+  if (url) pending = setTimeout(() => openPopup(url), DBL);
 }
 stage.addEventListener('pointerup', release);
 stage.addEventListener('pointercancel', release);
