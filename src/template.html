@@ -8,7 +8,8 @@
   html,body{margin:0;height:100%;overflow:hidden;background:#fff;overscroll-behavior:none}
   #stage{position:fixed;left:50%;top:50%;width:calc(min(100vw,100vh) * 1.18);aspect-ratio:1;
          transform:translate(-50%,-50%) scale(var(--z,1));touch-action:none;user-select:none;-webkit-user-select:none}
-  #stage img{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;will-change:transform}
+  #stage img{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;}
+  #stage img#text{left:37.5%;top:37.5%;width:25%;height:25%}
 </style>
 </head>
 <body>
@@ -31,6 +32,22 @@ const FRICTION = 2.1;      // 클수록 빨리 멈춤
 const RIPPLE   = 210;      // 돌아가는 중 칸 걸리는 느낌
 const SPRING   = 420;      // 칸에 빨려드는 힘
 const DAMP     = 22;       // 작을수록 더 덜컹거림
+
+// 이미지 클릭 → 소장처(없으면 권리자·출처) 페이지. 키 = 기본 상태의 시 방향
+const LINKS = {
+  1:  'https://www.rtl.hr/show/foto/ryan-reynolds-s-osmijehom-od-uha-do-uha-i-kcerkicom-inez-na-ramenima-3335953a-b9ed-11ec-911c-0242ac120014',
+  2:  'https://www.clevelandart.org/art/1998.172',
+  3:  'https://www.tcm.com/articles/92465/the-french-line',
+  4:  'https://www.basilicadiaquileia.it',
+  5:  'https://www.wwe.com/',
+  6:  'https://www.neocatechumenaleiter.org',
+  7:  'https://zuluf.com/products/zuluf-olive-wood-shepherd-carrying-lamb-statue-handmade-religious',
+  8:  'https://www.metmuseum.org/art/collection/search/242101',
+  9:  'https://www.warnerbros.com/movies/suicide-squad',
+  10: 'https://collections.louvre.fr/ark:/53355/cl010269569',
+  11: 'https://commons.wikimedia.org/wiki/File:Defense.gov_News_Photo_110112-M-6340O-110_-_U.S._Marine_Corps_Cpl._Jose_Aguilarmendez_a_machine_gun_team_leader_with_1st_Platoon_Kilo_Company_3rd_Battalion_5th_Marine_Regiment_Regimental.jpg',
+  12: 'https://commons.wikimedia.org/wiki/File:Shep02_bessarabia.jpg',
+};
 
 const stage = document.getElementById('stage');
 const wheels = ['background','people','text'].map(id => ({
@@ -58,6 +75,31 @@ function polar(e){
   const y = (e.clientY - b.top) / b.height * SIZE - SIZE/2;
   return {x, y, r: Math.hypot(x, y), deg: Math.atan2(y, x) * 180 / Math.PI};
 }
+
+// 클릭 판정용 맵: R = 사람 바퀴, G = 배경 바퀴(어깨 위 사물)
+let ids = null;
+const idImg = new Image();
+idImg.src = '{{ids}}';
+idImg.decode().then(() => {
+  const c = document.createElement('canvas'); c.width = c.height = AS;
+  const x = c.getContext('2d', {willReadFrequently: true});
+  x.drawImage(idImg, 0, 0);
+  ids = x.getImageData(0, 0, AS, AS).data;
+});
+function idAt(p, w, ch){
+  const t = -w.a * Math.PI / 180;
+  const ix = Math.round((p.x*Math.cos(t) - p.y*Math.sin(t) + SIZE/2) * AS / SIZE);
+  const iy = Math.round((p.x*Math.sin(t) + p.y*Math.cos(t) + SIZE/2) * AS / SIZE);
+  return ix >= 0 && iy >= 0 && ix < AS && iy < AS ? Math.round(ids[(iy*AS + ix)*4 + ch] / 20) : 0;
+}
+function linkAt(e){
+  const p = polar(e);
+  if (!ids || p.r <= R_TEXT) return null;
+  let h = idAt(p, people, 0);
+  if (!h && p.r > R_RING) h = idAt(p, bg, 1);   // 띠 안쪽의 사물은 띠에 가려 안 보인다
+  return LINKS[h] || null;
+}
+const hover = e => linkAt(e) ? 'pointer' : pick(e) ? 'grab' : 'default';
 
 function pick(e){
   const p = polar(e);
@@ -97,17 +139,29 @@ addEventListener('wheel', e => {
 
 // 드래그 / 터치
 let drag = null;
+// 링크는 더블클릭이 아닌 게 확실해진 뒤에 연다
+let pending = 0;
+const DBL = 400;
+addEventListener('pointerdown', () => clearTimeout(pending), true);
+addEventListener('dblclick', () => { clearTimeout(pending); zoomTarget = 1; });   // 어디서든 원래 크기로
 stage.addEventListener('pointerdown', e => {
   const w = pick(e);
   if (!w || drag) return;
   stage.setPointerCapture(e.pointerId);
+  // 돌고 있는 바퀴를 눌러 세운 건 클릭으로 치지 않는다
+  const url = e.button === 0 && Math.abs(w.v) < 30 ? linkAt(e) : null;
   w.held = true; w.v = 0; w.target = null; w.push = 0;
-  drag = {w, id: e.pointerId, deg: polar(e).deg, t: performance.now()};
-  stage.style.cursor = 'grabbing';
+  drag = {w, id: e.pointerId, deg: polar(e).deg, t: performance.now(), url, x: e.clientX, y: e.clientY, moved: false};
 });
 stage.addEventListener('pointermove', e => {
-  if (!drag){ stage.style.cursor = pick(e) ? 'grab' : 'default'; return; }
+  if (!drag){ stage.style.cursor = hover(e); return; }
   if (e.pointerId !== drag.id) return;
+  if (!drag.moved){
+    if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 6) return;
+    drag.moved = true; drag.deg = polar(e).deg; drag.t = performance.now();
+    stage.style.cursor = 'grabbing';
+    return;
+  }
   const deg = polar(e).deg, now = performance.now();
   const d = ((deg - drag.deg + 540) % 360) - 180;
   drag.w.a += d;
@@ -117,8 +171,10 @@ stage.addEventListener('pointermove', e => {
 function release(e){
   if (!drag || e.pointerId !== drag.id) return;
   if (performance.now() - drag.t > 80) drag.w.v = 0;
+  const url = e.type === 'pointerup' && !drag.moved ? drag.url : null;
   drag.w.held = false; drag = null;
   stage.style.cursor = 'grab';
+  if (url) pending = setTimeout(() => window.open(url, '_blank', 'noopener'), DBL);
 }
 stage.addEventListener('pointerup', release);
 stage.addEventListener('pointercancel', release);
